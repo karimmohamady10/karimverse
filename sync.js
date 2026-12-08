@@ -36,6 +36,12 @@
 
   function num(v) { return (v === null || v === undefined || isNaN(Number(v))) ? 0 : Number(v); }
 
+  function escHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
   /* ---------------- row <-> app object mapping ---------------- */
   function rowDept(d, i, org) {
     return { id: d.id, org_id: org, name: d.name, color: d.color || '#FFD400', desc_text: d.desc || '',
@@ -124,6 +130,11 @@
       var settingsRow = res[6].data;
 
       var local = KV.state;
+      var pending = (local && local.deleted) || {};
+      function keep(rows, kind) {
+        var gone = pending[kind] || [];
+        return rows.filter(function (r) { return gone.indexOf(r.id) === -1; });
+      }
       var next = {
         version: KV.VERSION,
         createdAt: (local && local.createdAt) || nowIso(),
@@ -132,11 +143,12 @@
         ui: local.ui,
         integrations: local.integrations,
         log: local.log,
-        departments: d.map(appDept),
-        members: m.map(appMember),
-        projects: p.map(appProject),
-        tasks: t.map(appTask),
-        leads: l.map(appLead)
+        deleted: pending,           // deletions the database has not confirmed yet
+        departments: keep(d.map(appDept), 'departments'),
+        members: keep(m.map(appMember), 'members'),
+        projects: keep(p.map(appProject), 'projects'),
+        tasks: keep(t.map(appTask), 'tasks'),
+        leads: keep(l.map(appLead), 'leads')
       };
 
       if (settingsRow && settingsRow.data) {
@@ -185,18 +197,44 @@
     });
   }
 
-  function deleteMissing(table, keepIds) {
-    var q = S.client.from(table).delete().eq('org_id', S.orgId);
-    if (keepIds.length) q = q.not('id', 'in', '(' + keepIds.join(',') + ')');
-    return q.then(function (r) { return { error: r.error }; });
+  /* one row per request: one bad row cannot take a whole batch with it,
+     and every failure is reported instead of being swallowed */
+  function upsertRows(table, rows, fails, onConflict) {
+    var chain = Promise.resolve();
+    rows.forEach(function (row) {
+      chain = chain.then(function () {
+        return S.client.from(table).upsert(row, { onConflict: onConflict || 'id' }).then(function (r) {
+          if (r.error) fails.push({ table: table, id: row.id, message: r.error.message || 'خطأ' });
+        })['catch'](function (e) {
+          fails.push({ table: table, id: row.id, message: (e && e.message) || String(e) });
+        });
+      });
+    });
+    return chain;
+  }
+
+  /* explicit delete: only for rows the user actually removed on this device */
+  function deleteRow(table, id, fails, done) {
+    return S.client.from(table).delete().eq('org_id', S.orgId).eq('id', id).then(function (r) {
+      if (r.error) fails.push({ table: table, id: id, message: r.error.message || 'خطأ' });
+      else done.push(id);
+    })['catch'](function (e) {
+      fails.push({ table: table, id: id, message: (e && e.message) || String(e) });
+    });
+  }
+
+  function describeFails(fails) {
+    var first = fails[0] || { table: '', message: '' };
+    var where = first.table === 'app_settings' ? 'الإعدادات' : first.table;
+    return 'فشل حفظ ' + fails.length + ' تغيير — ' + where + ': ' + first.message;
   }
 
   function push() {
-    if (!S.client || !S.session || !S.orgId || !S.isAdmin) return Promise.resolve(false);
+    if (!S.client || !S.session || !S.orgId) return Promise.resolve(false);
     if (S.pushInFlight) return Promise.resolve(false);
+    if (!S.isAdmin) return pushMemberStatus();
     var st = KV.state;
     if (!st) return Promise.resolve(false);
-    if (!S.isAdmin) return pushMemberStatus();
     S.pushInFlight = true;
     setStatus('syncing');
 
@@ -215,26 +253,48 @@
       updated_at: nowIso()
     };
 
+    var pending = st.deleted || {};
+    var fails = [];
+    var removed = { tasks: [], leads: [], members: [], departments: [], projects: [] };
+
     var chain = Promise.resolve();
     function step(fn) { chain = chain.then(fn); }
 
-    step(function () { return upsert('departments', depts); });
-    step(function () { return upsert('members', members); });
-    step(function () { return upsert('projects', projects); });
-    step(function () { return upsert('tasks', tasks); });
-    step(function () { return upsert('leads', leads); });
+    step(function () { return upsertRows('departments', depts, fails); });
+    step(function () { return upsertRows('members', members, fails); });
+    step(function () { return upsertRows('projects', projects, fails); });
+    step(function () { return upsertRows('tasks', tasks, fails); });
+    step(function () { return upsertRows('leads', leads, fails); });
+    step(function () { return upsertRows('task_history', hist, fails); });
     step(function () {
-      // history is rebuilt for the whole workspace: small volume, keeps ids stable
-      return S.client.from('task_history').delete().eq('org_id', org).then(function (r) { return { error: r.error }; });
+      return S.client.from('app_settings').upsert([settingsRow], { onConflict: 'org_id' }).then(function (r) {
+        if (r.error) fails.push({ table: 'app_settings', id: 'settings', message: r.error.message || 'خطأ' });
+      })['catch'](function (e) {
+        fails.push({ table: 'app_settings', id: 'settings', message: (e && e.message) || String(e) });
+      });
     });
-    step(function () { return upsert('task_history', hist); });
-    step(function () { return upsert('app_settings', [settingsRow], 'org_id'); });
-    // Bulk delete of rows missing on this device is disabled on purpose: two devices
-    // syncing at once could delete each other's work. Deletions are explicit only.
-    step(function () { return { error: null }; });
+    // explicit deletions, one row at a time (deleting a task cascades its history rows)
+    ['tasks', 'leads', 'members', 'departments', 'projects'].forEach(function (table) {
+      (pending[table] || []).forEach(function (id) {
+        step(function () { return deleteRow(table, id, fails, removed[table]); });
+      });
+    });
 
     return chain.then(function () {
       S.pushInFlight = false;
+      if (fails.length) {
+        setStatus('error', describeFails(fails));
+        return false;
+      }
+      var st2 = KV.state;
+      if (st2 && st2.deleted) {
+        Object.keys(removed).forEach(function (table) {
+          var ids = removed[table];
+          if (!ids.length) return;
+          st2.deleted[table] = (st2.deleted[table] || []).filter(function (id) { return ids.indexOf(id) === -1; });
+        });
+        if (KV.store && KV.store.saveQuiet) KV.store.saveQuiet();
+      }
       S.lastSync = new Date();
       setStatus('synced');
       return true;
@@ -249,14 +309,25 @@
      through the set_task_status function. Everything else stays owner/manager only. */
   function pushMemberStatus() {
     var st = KV.state;
+    var mine = (st.tasks || []).filter(function (t) {
+      return !st.session || !st.session.memberId || t.ownerId === st.session.memberId;
+    });
     S.pushInFlight = true;
     setStatus('syncing');
-    var calls = (st.tasks || []).map(function (t) {
-      return S.client.rpc('set_task_status', { p_task: t.id, p_status: t.status })
-        ['catch'](function () { return null; });
+    var fails = [];
+    var chain = Promise.resolve();
+    mine.forEach(function (t) {
+      chain = chain.then(function () {
+        return S.client.rpc('set_task_status', { p_task: t.id, p_status: t.status }).then(function (r) {
+          if (r.error) fails.push({ table: 'tasks', id: t.id, message: r.error.message || 'خطأ' });
+        })['catch'](function (e) {
+          fails.push({ table: 'tasks', id: t.id, message: (e && e.message) || String(e) });
+        });
+      });
     });
-    return Promise.all(calls).then(function () {
+    return chain.then(function () {
       S.pushInFlight = false;
+      if (fails.length) { setStatus('error', describeFails(fails)); return false; }
       S.lastSync = new Date();
       setStatus('synced');
       return pull();
@@ -409,7 +480,7 @@
       '<span class="sb-state">' + statusText() + (when ? ' · ' + when : '') + '</span>' +
       '<span class="sb-sep">·</span>' +
       '<span class="sb-user" title="' + email + '">' + email + ' (' + roleLabel + ')</span>' +
-      (S.error ? '<span class="sb-err" title="' + String(S.error).replace(/"/g, '') + '">!</span>' : '') +
+      (S.error ? '<span class="sb-err" title="' + escHtml(S.error) + '">' + escHtml(S.error) + '</span>' : '') +
       '<span class="sb-actions">' +
       (S.isAdmin ? '<button class="sb-btn" data-sb="push">ارفع الآن</button>' : '') +
       '<button class="sb-btn" data-sb="pull">حدّث</button>' +

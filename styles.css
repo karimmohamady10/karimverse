@@ -516,7 +516,11 @@ html[dir="rtl"] .drawer { transform: translateX(16px); }
 .sb-state { font-weight: 700; color: var(--fg); }
 .sb-sep { opacity: .4; }
 .sb-user { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
-.sb-err { color: var(--bad); font-weight: 800; }
+.sb-err {
+  color: var(--bad); font-weight: 800; max-width: 52ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid rgba(255, 107, 107, .45); border-radius: 6px; padding: 1px 6px;
+}
 .sb-actions { margin-inline-start: auto; display: flex; gap: 6px; }
 .sb-btn {
   background: #1b1b1b; color: var(--fg); border: 1px solid var(--line-2);

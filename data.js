@@ -32,6 +32,14 @@
 
   /* ---------- helpers ---------- */
   function uid(p) { return p + '-' + Math.random().toString(36).slice(2, 8); }
+
+  /* explicit deletions are recorded so the sync layer can remove exactly those rows
+     from the database (never "delete everything missing on this device") */
+  function tombstone(kind, id) {
+    state.deleted = state.deleted || { tasks: [], leads: [], members: [], departments: [], projects: [] };
+    state.deleted[kind] = state.deleted[kind] || [];
+    if (state.deleted[kind].indexOf(id) === -1) state.deleted[kind].push(id);
+  }
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function isoDay(dt) { return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()); }
   function todayISO() { return isoDay(new Date()); }
@@ -141,6 +149,7 @@
     return {
       version: KV.VERSION,
       createdAt: nowISO(),
+      deleted: { tasks: [], leads: [], members: [], departments: [], projects: [] },
       settings: {
         company: 'KarimVerse',
         tagline: 'مقر افتراضي لإدارة الشغل',
@@ -180,6 +189,7 @@
     s.leads = s.leads || [];
     s.log = s.log || [];
     s.integrations = s.integrations || KV.INTEGRATIONS.map(function (i) { return { id: i.id, connected: false }; });
+    s.deleted = s.deleted || { tasks: [], leads: [], members: [], departments: [], projects: [] };
     return s;
   }
 
@@ -317,6 +327,7 @@
     var open = openTasksOf(id);
     if (open.length) return { ok: false, error: 'عنده ' + open.length + ' مهمة مفتوحة — انقلها الأول' };
     state.members = state.members.filter(function (x) { return x.id !== id; });
+    tombstone('members', id);
     log('اتحذف العضو: ' + m.name, null, 'member');
     commit();
     return { ok: true };
@@ -349,6 +360,7 @@
     var used = state.members.filter(function (m) { return m.deptId === id; });
     if (used.length) return { ok: false, error: 'فيه ' + used.length + ' عضو في القسم ده' };
     state.departments = state.departments.filter(function (d) { return d.id !== id; });
+    tombstone('departments', id);
     commit();
     return { ok: true };
   };
@@ -434,6 +446,7 @@
   Actions.deleteTask = function (id) {
     if (!can('tasks')) return { ok: false, error: 'مش مسموح' };
     state.tasks = state.tasks.filter(function (t) { return t.id !== id; });
+    tombstone('tasks', id);
     log('اتحذفت مهمة', null, 'task');
     commit();
     return { ok: true };
@@ -465,6 +478,7 @@
   Actions.deleteLead = function (id) {
     if (!can('leads')) return { ok: false, error: 'العملاء المحتملين للمالك بس' };
     state.leads = state.leads.filter(function (l) { return l.id !== id; });
+    tombstone('leads', id);
     commit();
     return { ok: true };
   };
@@ -510,7 +524,10 @@
   Actions.clearDemoData = function () {
     if (!can('data')) return { ok: false, error: 'البيانات للمالك بس' };
     var demoIds = state.members.filter(function (m) { return m.type === 'demo'; }).map(function (m) { return m.id; });
+    var goneTasks = state.tasks.filter(function (t) { return demoIds.indexOf(t.ownerId) !== -1; }).map(function (t) { return t.id; });
     state.tasks = state.tasks.filter(function (t) { return demoIds.indexOf(t.ownerId) === -1; });
+    goneTasks.forEach(function (id) { tombstone('tasks', id); });
+    demoIds.forEach(function (id) { tombstone('members', id); });
     state.members = state.members.filter(function (m) { return m.type !== 'demo'; });
     state.settings.showDemoData = false;
     log('اتشالت بيانات العرض التجريبية', null, 'data');
