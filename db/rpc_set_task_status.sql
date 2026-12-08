@@ -1,9 +1,12 @@
--- member-only status change: security definer, checks ownership, updates status column only
+-- member-only status change: security definer, checks ownership, updates status
+-- and writes a task_history row (who changed it, from what, to what, when)
 create or replace function public.set_task_status(p_task text, p_status text)
 returns public.tasks
 language plpgsql security definer set search_path = public as $$
 declare
-  v_row public.tasks;
+  v_row  public.tasks;
+  v_old  text;
+  v_by   text;
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
   if p_status not in ('new','active','review','done') then
@@ -18,10 +21,22 @@ begin
     raise exception 'not allowed';
   end if;
 
+  v_old := v_row.status;
+  -- same status: nothing to write, and no history noise on every sync
+  if v_old = p_status then return v_row; end if;
+
   update public.tasks
      set status = p_status, updated_at = now()
    where id = p_task
   returning * into v_row;
+
+  select nullif(name, '') into v_by from public.members where id = public.my_member_id();
+  v_by := coalesce(v_by, case when public.is_admin() then 'المالك' else 'عضو' end);
+
+  insert into public.task_history (id, org_id, task_id, at, from_status, to_status, by_label)
+  values (p_task || '#s-' || replace(gen_random_uuid()::text, '-', ''),
+          v_row.org_id, p_task, now(), v_old, p_status, v_by)
+  on conflict (id) do nothing;
 
   return v_row;
 end $$;

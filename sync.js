@@ -117,12 +117,12 @@
       nextOwnerId: r.next_owner_id || null, createdAt: r.created_at, history: [] };
   }
   function rowHist(taskId, h, i, org) {
-    return { id: taskId + '#' + i, org_id: org, task_id: taskId, at: h.at || nowIso(),
+    return { id: h.id || (taskId + '#' + i), org_id: org, task_id: taskId, at: h.at || nowIso(),
       from_status: h.from || null, to_status: h.to || null, by_label: h.by || '',
       delivered: h.delivered || '', next_owner_id: h.nextOwnerId || null, note: h.note || '' };
   }
   function appHist(r) {
-    return { at: r.at, from: r.from_status, to: r.to_status, by: r.by_label || '',
+    return { id: r.id, at: r.at, from: r.from_status, to: r.to_status, by: r.by_label || '',
       delivered: r.delivered || '', nextOwnerId: r.next_owner_id || null, note: r.note || '' };
   }
   function rowLead(l, i, org) {

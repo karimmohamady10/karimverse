@@ -425,6 +425,7 @@
     }
     var from = t.status;
     t.history.push({
+      id: t.id + '#h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       at: nowISO(), from: from, to: status, by: opts.by || sessionLabel(),
       delivered: (opts.delivered || '').trim(), nextOwnerId: opts.nextOwnerId || null, note: opts.note || ''
     });
