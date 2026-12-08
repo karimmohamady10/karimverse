@@ -5,6 +5,7 @@
   var ROOM = { w: 9.5, d: 8, cx: 4.75, cy: 4, wallH: 2.3 };
 
   var canvas = null, ctx = null, host = null;
+  var failed = false, drew = false, drawErrors = 0, watchdog = null;
   var W = 0, H = 0, dpr = 1;
   var cam = { yaw: 0.52, pitch: 0.62, zoom: 1, scale: 60 };
   var originX = 0, originY = 0;
@@ -444,6 +445,18 @@
     return { x: x1 * cam.scale, y: (y1 * cp - z * sp) * cam.scale };
   }
 
+  /* if the office cannot be drawn on this device (no 2d context, a draw error,
+     or nothing on screen after a moment) hand over to the 2D board with a message */
+  function fail(reason) {
+    if (failed) return;
+    failed = true;
+    if (raf) { cancelAnimationFrame(raf); raf = null; }
+    if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+    try {
+      if (window.KV && typeof KV.ui3DFail === 'function') KV.ui3DFail(reason);
+    } catch (e) { console.error('3D fallback failed', e); }
+  }
+
   function resize() {
     if (!canvas || !host) return;
     var r = host.getBoundingClientRect();
@@ -463,6 +476,7 @@
     if (!ctx) return;
     fit();
     ctx.clearRect(0, 0, W, H);
+    drew = true;
     if (!state) { dirty = false; return; }
     drawScene();
     drawMinimap();
@@ -472,7 +486,14 @@
   function loop() {
     if (canvas && !document.body.contains(canvas)) { raf = null; return; }
     raf = requestAnimationFrame(loop);
-    if (dirty) draw();
+    if (!dirty) return;
+    try {
+      draw();
+    } catch (e) {
+      drawErrors += 1;
+      console.error('office draw failed', e);
+      if (drawErrors >= 3) fail('draw-error');
+    }
   }
   function invalidate() { dirty = true; }
 
@@ -603,15 +624,29 @@
       host = el;
       canvas = el.querySelector('canvas');
       mini = minimapEl || null;
-      if (!canvas) return;
-      ctx = canvas.getContext('2d');
-      resize();
+      failed = false; drew = false; drawErrors = 0;
+      if (!canvas) return fail('no-canvas');
+      try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+      if (!ctx) return fail('no-2d-context');
+      try {
+        resize();
+        draw();
+      } catch (e) {
+        console.error('office mount failed', e);
+        return fail('mount-error');
+      }
       bind();
       if (raf) cancelAnimationFrame(raf);
       loop();
       if (ro) ro.disconnect();
       if (window.ResizeObserver) { ro = new ResizeObserver(function () { resize(); }); ro.observe(host); }
       if (!winBound) { window.addEventListener('resize', resize); winBound = true; }
+      if (watchdog) clearTimeout(watchdog);
+      watchdog = setTimeout(function () {
+        watchdog = null;
+        var w = canvas ? canvas.width : 0, h = canvas ? canvas.height : 0;
+        if (!drew || w < 2 || h < 2) fail('no-frame');
+      }, 2500);
     },
     setState: function (s) { state = s; invalidate(); },
     select: function (sel) { selected = sel; invalidate(); },
