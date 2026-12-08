@@ -20,7 +20,12 @@
     pullInFlight: false,
     channel: null,
     gateDismissed: false,
-    ready: false
+    ready: false,
+    // fingerprint of every row as the database last showed it (or as we last wrote it):
+    // a row is pushed only when it differs from this, so one device never overwrites
+    // another device's edit with a stale copy
+    known: { departments: {}, members: {}, projects: {}, tasks: {}, leads: {}, history: {} },
+    knownReady: false
   };
 
   var TABLES = ['departments', 'members', 'projects', 'tasks', 'task_history', 'leads'];
@@ -35,6 +40,41 @@
   }
 
   function num(v) { return (v === null || v === undefined || isNaN(Number(v))) ? 0 : Number(v); }
+
+  function fp(row) {
+    var c = {};
+    Object.keys(row).forEach(function (k) { if (k !== 'updated_at') c[k] = row[k]; });
+    return JSON.stringify(c);
+  }
+
+  function remember(table, rows) {
+    var map = {};
+    rows.forEach(function (r) { map[r.id] = fp(r); });
+    S.known[table] = map;
+  }
+
+  function dirtyRows(table, rows) {
+    var known = S.known[table] || {};
+    return rows.filter(function (r) { return known[r.id] !== fp(r); });
+  }
+
+  function anyDirty() {
+    var st = KV.state;
+    if (!st || !S.knownReady) return false;
+    var org = S.orgId;
+    var depts = (st.departments || []).map(function (d, i) { return rowDept(d, i, org); });
+    var members = (st.members || []).map(function (m, i) { return rowMember(m, i, org); });
+    var projects = (st.projects || []).map(function (p, i) { return rowProject(p, i, org); });
+    var tasks = (st.tasks || []).map(function (t) { return rowTask(t, org); });
+    var leads = (st.leads || []).map(function (l, i) { return rowLead(l, i, org); });
+    var hist = [];
+    (st.tasks || []).forEach(function (t) { (t.history || []).forEach(function (h, i) { hist.push(rowHist(t.id, h, i, org)); }); });
+    return ['departments:depts', 'members:members', 'projects:projects', 'tasks:tasks', 'leads:leads', 'history:hist'].some(function (pair) {
+      var parts = pair.split(':');
+      var rows = { depts: depts, members: members, projects: projects, tasks: tasks, leads: leads, hist: hist }[parts[1]];
+      return dirtyRows(parts[0], rows).length > 0;
+    });
+  }
 
   function escHtml(v) {
     return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
@@ -106,6 +146,8 @@
 
   function pull() {
     if (!S.client || !S.orgId || S.pullInFlight) return Promise.resolve(false);
+    // local edits that have not reached the database yet win over a background pull
+    if (S.pushInFlight || (S.isAdmin && anyDirty())) return Promise.resolve(false);
     S.pullInFlight = true;
     setStatus('syncing');
     var c = S.client, org = S.orgId;
@@ -163,6 +205,17 @@
       next.tasks.forEach(function (task) {
         task.history = (histByTask[task.id] || []).sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); });
       });
+
+      remember('departments', d.map(function (r, i) { return rowDept(appDept(r), r.sort == null ? i : r.sort, org); }));
+      remember('members', m.map(function (r, i) { return rowMember(appMember(r), r.sort == null ? i : r.sort, org); }));
+      remember('projects', p.map(function (r, i) { return rowProject(appProject(r), r.sort == null ? i : r.sort, org); }));
+      remember('tasks', t.map(function (r) { return rowTask(appTask(r), org); }));
+      remember('leads', l.map(function (r, i) { return rowLead(appLead(r), r.sort == null ? i : r.sort, org); }));
+      remember('history', h.map(function (r) {
+        var idx = parseInt(String(r.id).split('#').pop(), 10);
+        return rowHist(r.task_id, appHist(r), isNaN(idx) ? 0 : idx, org);
+      }));
+      S.knownReady = true;
 
       var remoteEmpty = !next.departments.length && !next.members.length && !next.tasks.length;
       var localNow = KV.state;
@@ -260,12 +313,21 @@
     var chain = Promise.resolve();
     function step(fn) { chain = chain.then(fn); }
 
-    step(function () { return upsertRows('departments', depts, fails); });
-    step(function () { return upsertRows('members', members, fails); });
-    step(function () { return upsertRows('projects', projects, fails); });
-    step(function () { return upsertRows('tasks', tasks, fails); });
-    step(function () { return upsertRows('leads', leads, fails); });
-    step(function () { return upsertRows('task_history', hist, fails); });
+    function send(table, rows) {
+      var changed = S.knownReady ? dirtyRows(table, rows) : rows;
+      step(function () {
+        return upsertRows(table, changed, fails).then(function () {
+          changed.forEach(function (r) { if (!fails.some(function (f) { return f.id === r.id && f.table === table; })) S.known[table][r.id] = fp(r); });
+        });
+      });
+    }
+
+    send('departments', depts);
+    send('members', members);
+    send('projects', projects);
+    send('tasks', tasks);
+    send('leads', leads);
+    send('history', hist);
     step(function () {
       return S.client.from('app_settings').upsert([settingsRow], { onConflict: 'org_id' }).then(function (r) {
         if (r.error) fails.push({ table: 'app_settings', id: 'settings', message: r.error.message || 'خطأ' });
