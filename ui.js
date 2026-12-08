@@ -187,6 +187,16 @@
       '<div class="qn-group"><span class="qn-title">الفريق</span>' + mem + '</div>';
   }
 
+  /* called by the 3D renderer when it cannot draw on this device */
+  KV.ui3DFail = function (reason) {
+    var st = S.state;
+    var was3D = st.ui.mode !== '2d';
+    st.ui.mode = '2d';
+    st.ui.officeFail = reason || 'unknown';
+    S.commit();
+    if (was3D) UI.toast('المقر 3D مش قادر يرسم على الجهاز ده — فتحنالك لوحة 2D', 'warn');
+  };
+
   UI.renderOffice = function () {
     var st = S.state;
     if (st.ui.mode === '2d') return renderOffice2D();
@@ -233,6 +243,8 @@
         '</article>';
     }).join('');
     return '<section class="office2d">' +
+      (st.ui.officeFail ? '<div class="office-warn"><strong>المقر 3D مش قادر يرسم على الجهاز ده</strong>' +
+        '<span>فتحنا لك لوحة 2D بنفس الوظائف. تقدر تجرب 3D تاني من زرار «3D / 2D» فوق.</span></div>' : '') +
       '<div class="office2d-head"><div><h2>لوحة المقر 2D</h2><p class="muted">نفس الوظائف بالكامل — أخف على الموبايل والأجهزة البطيئة</p></div>' +
       '<button class="btn ghost" data-act="toggle-view">افتح المقر 3D</button></div>' +
       '<div class="zones">' + zones + '</div>' +
