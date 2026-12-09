@@ -72,6 +72,23 @@
         break;
       case 'work-all': KVWorker.runBoard(); break;
       case 'work-task': KVWorker.workOne(S.task(id)); break;
+      case 'approve': {
+        var ap = A.approve(id);
+        if (!ap || ap.ok === false) { UI.toast((ap && ap.error) || 'مش قادر أعتمد', 'warn'); break; }
+        try { if (window.KVSync && window.KVSync.push) window.KVSync.push(); } catch (e) {}
+        UI.closeDrawer();
+        UI.toast('اتعمد التسليم واتقفلت المهمة', 'ok');
+        break;
+      }
+      case 'reject': {
+        var ta = document.getElementById('reject-reason');
+        var why = ta ? String(ta.value || '').trim() : '';
+        if (!why) { UI.toast('اكتب سبب الرفض الأول عشان يعرف يعيد إيه', 'warn'); if (ta) ta.focus(); break; }
+        UI.closeDrawer();
+        UI.toast('رفضت التسليم، بيعيد الشغل بملاحظتك', 'info');
+        KVWorker.redo(id, why);
+        break;
+      }
       case 'toggle-quicknav':
         A.setUI({ quickNav: !st.ui.quickNav });
         break;
