@@ -142,12 +142,33 @@
     history.push({ role: 'user', text: text });
     el.send.disabled = true;
     var thinking = bubble('ai', '…بفكر');
-    var client = KV.store.client;
+    function authClient() {
+      try {
+        var st = window.KVSync && window.KVSync.status ? window.KVSync.status() : null;
+        if (st && st.client) return st.client;
+      } catch (e) {}
+      return null;
+    }
+
+    function storedToken() {
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (!k || k.indexOf('-auth-token') === -1) continue;
+          var v = JSON.parse(localStorage.getItem(k) || 'null');
+          if (v && v.access_token) return v.access_token;
+          if (v && v.currentSession && v.currentSession.access_token) return v.currentSession.access_token;
+        }
+      } catch (e) {}
+      return null;
+    }
 
     function token() {
-      if (!client || !client.auth) return Promise.resolve(null);
-      return client.auth.getSession().then(function (r) { return r && r.data && r.data.session ? r.data.session.access_token : null; })
-        .catch(function () { return null; });
+      var client = authClient();
+      if (!client || !client.auth) return Promise.resolve(storedToken());
+      return client.auth.getSession().then(function (r) {
+        return r && r.data && r.data.session ? r.data.session.access_token : storedToken();
+      }).catch(function () { return storedToken(); });
     }
 
     token().then(function (tk) {
