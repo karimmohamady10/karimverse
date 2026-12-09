@@ -67,13 +67,23 @@
 
     out.push({ id: 'src', label: 'فيه مصادر مكتوبة', ok: !!(sources || '').trim() });
 
-    var list = links || [];
-    var good = list.filter(function (u) {
-      try { var x = new URL(u); return !!x.hostname && x.hostname.indexOf('.') > 0; } catch (e) { return false; }
+    var list = (links || []).map(function (u) {
+      if (u && typeof u === 'object') return u;
+      return { url: String(u), status: 0, ok: false, unverified: true };
     });
+    /* السيرفر بيفتح كل لينك ويرجع الستاتس، والقاعدة: 200 بس */
+    var good = list.filter(function (u) {
+      if (u.unverified) {
+        try { var x = new URL(u.url); return !!x.hostname && x.hostname.indexOf('.') > 0; } catch (e) { return false; }
+      }
+      return u.status === 200;
+    });
+    var bad = list.filter(function (u) { return good.indexOf(u) === -1; });
     out.push({
       id: 'links',
-      label: list.length ? ('اللينكات صالحة: ' + good.length + '/' + list.length) : 'مفيش لينكات في التسليم',
+      label: list.length
+        ? ('اللينكات فتحت: ' + good.length + '/' + list.length + (bad.length ? ' (' + bad[0].status + ')' : ''))
+        : 'مفيش لينكات في التسليم',
       ok: list.length ? good.length === list.length : true
     });
 
@@ -161,7 +171,14 @@
       var deliverable = String(d.deliverable || '').trim();
       if (!deliverable) throw new Error('الرد جه من غير تسليم');
       var sources = String(d.sources || '').trim();
+      var arts = Array.isArray(d.artifacts) ? d.artifacts : [];
+      var artErrs = Array.isArray(d.artifactErrors) ? d.artifactErrors : [];
+      if (arts.length) {
+        var okArts = arts.filter(function (a) { return a.status === 200; }).length;
+        sources += (sources ? '\n' : '') + 'ملفات حقيقية: ' + okArts + '/' + arts.length + '\n' + arts.map(function (a) { return a.url; }).join('\n');
+      }
       var list = checks(task, deliverable, sources, d.links || []);
+      if (artErrs.length) list.push({ id: 'files', label: 'رفع الملفات: ' + artErrs[0].slice(0, 60), ok: false });
       var passed = list.filter(function (c) { return c.ok; }).length;
       KV.Actions.setDeliverable(task.id, { deliverable: deliverable, sources: sources, checklist: list });
       KV.Actions.moveTask(task.id, 'review', {
