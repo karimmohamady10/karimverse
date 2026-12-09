@@ -67,11 +67,11 @@
       case 'close-modal': UI.closeModal(); break;
       case 'close-drawer': UI.closeDrawer(); break;
       case 'toggle-view':
-        if (st.ui.mode === '3d') S.Actions.setUI({ mode: '2d' });
-        else S.Actions.setUI({ mode: '3d', officeFail: '' });
+        if (st.ui.mode === '3d') A.setUI({ mode: '2d' });
+        else A.setUI({ mode: '3d', officeFail: '' });
         break;
       case 'toggle-quicknav':
-        S.Actions.setUI({ quickNav: !st.ui.quickNav });
+        A.setUI({ quickNav: !st.ui.quickNav });
         break;
       case 'office-zoom-in': KV.office.zoom(1.15); break;
       case 'office-zoom-out': KV.office.zoom(0.87); break;
