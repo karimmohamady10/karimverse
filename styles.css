@@ -47,7 +47,7 @@ a { color: var(--accent); }
 #app { min-height: 100vh; display: flex; flex-direction: column; }
 
 .topbar {
-  position: sticky; top: 0; z-index: 40;
+  position: sticky; top: 0; z-index: 9600; /* above the auth gate so it never swallows taps */
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; padding: 10px 18px;
   background: rgba(10, 10, 10, .92);
@@ -567,3 +567,13 @@ html[dir="rtl"] .drawer { transform: translateX(16px); }
 }
 /* hidden attribute must win over the flex display above */
 .auth-gate[hidden], .syncbar[hidden] { display: none !important; }
+
+/* ---------- 3D fallback notice ---------- */
+.office-warn {
+  display: flex; flex-direction: column; gap: 3px;
+  margin: 10px 14px 0; padding: 10px 12px;
+  border: 1px solid rgba(255, 212, 0, .45); border-radius: 10px;
+  background: rgba(255, 212, 0, .08); font-size: 13px;
+}
+.office-warn strong { color: var(--accent); }
+.office-warn span { color: var(--muted); font-size: 12px; }
