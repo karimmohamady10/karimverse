@@ -203,7 +203,7 @@
 
   /* the demo seed uses fixed ids, which already exist in the app's own org.
      a different org gets its own ids so its first save cannot collide with them. */
-  var SEED_ID = /^(d|m|t|p|l)-/;
+  var SEED_ID = /^[dmptl]-[a-z0-9]+$/;
   function rekey(src, suf) {
     suf = suf || ('-' + Math.random().toString(36).slice(2, 6));
     var map = {};
@@ -255,8 +255,8 @@
     var built = parsed ? migrate(parsed) : null;
     if (!built) {
       built = seed();
-      var appOrg = /00000000-0000-0000-0000-000000000001$/.test(KV.scope || '');
-      if (KV.scope !== 'anon' && !appOrg) built = rekey(built);
+      var orgNow = String(KV.scope || '').split(':o:')[1] || '';
+      if (KV.scope !== 'anon' && orgNow && orgNow !== '00000000-0000-0000-0000-000000000001') built = rekey(built, '-' + orgNow.slice(0, 8));
     }
     state = built;
     KV.state = state;
