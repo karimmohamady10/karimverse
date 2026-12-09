@@ -70,6 +70,8 @@
         if (st.ui.mode === '3d') A.setUI({ mode: '2d' });
         else A.setUI({ mode: '3d', officeFail: '' });
         break;
+      case 'work-all': KVWorker.runBoard(); break;
+      case 'work-task': KVWorker.workOne(S.task(id)); break;
       case 'toggle-quicknav':
         A.setUI({ quickNav: !st.ui.quickNav });
         break;
