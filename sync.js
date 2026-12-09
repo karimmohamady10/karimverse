@@ -18,6 +18,7 @@
     pushTimer: null,
     pushInFlight: false,
     pushQueued: false,
+    flushTimer: null,
     pullInFlight: false,
     channel: null,
     gateDismissed: false,
@@ -523,6 +524,12 @@
         });
       });
       S.channel.subscribe();
+      /* safety net: if a push was ever missed, anything still unsaved goes out within 20s */
+      if (!S.flushTimer) {
+        S.flushTimer = setInterval(function () {
+          try { if (!S.pushInFlight && S.session && S.orgId && anyDirty()) push(); } catch (e) {}
+        }, 20000);
+      }
     } catch (e) { /* realtime is optional */ }
   }
 
