@@ -17,6 +17,7 @@
     lastSync: null,
     pushTimer: null,
     pushInFlight: false,
+    pushQueued: false,
     pullInFlight: false,
     channel: null,
     gateDismissed: false,
@@ -282,9 +283,17 @@
     return 'فشل حفظ ' + fails.length + ' تغيير — ' + where + ': ' + first.message;
   }
 
+  function drainQueuedPush() {
+    if (!S.pushQueued) return;
+    S.pushQueued = false;
+    setTimeout(function () { push(); }, 150);
+  }
+
   function push() {
     if (!S.client || !S.session || !S.orgId) return Promise.resolve(false);
-    if (S.pushInFlight) return Promise.resolve(false);
+    /* a push asked for while another one is running used to be dropped silently,
+       which left the database behind the screen. Queue it instead. */
+    if (S.pushInFlight) { S.pushQueued = true; return Promise.resolve(false); }
     if (!S.isAdmin) return pushMemberStatus();
     var st = KV.state;
     if (!st) return Promise.resolve(false);
@@ -344,6 +353,7 @@
 
     return chain.then(function () {
       S.pushInFlight = false;
+      drainQueuedPush();
       if (fails.length) {
         setStatus('error', describeFails(fails));
         return false;
@@ -362,6 +372,7 @@
       return true;
     })['catch'](function (e) {
       S.pushInFlight = false;
+      drainQueuedPush();
       setStatus('error', (e && e.message) || 'فشل الحفظ في السحابة');
       return false;
     });
