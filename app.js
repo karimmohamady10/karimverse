@@ -344,7 +344,7 @@
         return r.ok && r.task.status === 'review' && r.task.history.length === 1;
       });
       step('saved in localStorage', function () {
-        var raw = localStorage.getItem(KV.KEY); if (!raw) return false;
+        var raw = localStorage.getItem(KV.storageKey()); if (!raw) return false;
         var s = JSON.parse(raw);
         return s.members.some(function (m) { return m.id === memberId; }) && s.tasks.some(function (t) { return t.id === taskId && t.status === 'review'; });
       });
@@ -387,7 +387,7 @@
   /* ---------- boot ---------- */
   function boot() {
     var fresh = true;
-    try { fresh = !window.localStorage.getItem(KV.KEY); } catch (e) {}
+    try { fresh = !window.localStorage.getItem(KV.storageKey()); } catch (e) {}
     S.load();
     if (fresh && window.innerWidth < 820) { S.state.ui.mode = '2d'; S.save(); }
     var h = (location.hash || '').replace('#', '');
