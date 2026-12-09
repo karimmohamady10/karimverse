@@ -105,6 +105,7 @@
       KV.Actions.moveTask(task.id, 'review', { delivered: d.deliverable.slice(0, 600), by: 'مساعد AI', note: 'تسليم آلي' });
       setWorking(null);
       running = false;
+      try { if (window.KVSync && window.KVSync.push) window.KVSync.push(); } catch (e) {}
       toast('خلصت «' + task.title + '» وراحت للمراجعة', 'ok');
       return { ok: true, taskId: task.id };
     })['catch'](function (e) {
