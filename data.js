@@ -192,7 +192,35 @@
     s.log = s.log || [];
     s.integrations = s.integrations || KV.INTEGRATIONS.map(function (i) { return { id: i.id, connected: false }; });
     s.deleted = s.deleted || { tasks: [], leads: [], members: [], departments: [], projects: [] };
+    (s.tasks || []).forEach(function (t) {
+      if (typeof t.deliverable !== 'string') t.deliverable = '';
+      if (typeof t.sources !== 'string') t.sources = '';
+      if (typeof t.reviewNote !== 'string') t.reviewNote = '';
+      if (!Array.isArray(t.checklist)) t.checklist = [];
+    });
     return s;
+  }
+
+  /* the demo seed uses fixed ids, which already exist in the app's own org.
+     a different org gets its own ids so its first save cannot collide with them. */
+  function rekey(src) {
+    var suf = '-' + Math.random().toString(36).slice(2, 6);
+    var map = {};
+    ['departments', 'members', 'projects', 'tasks', 'leads'].forEach(function (k) {
+      (src[k] || []).forEach(function (row) { if (row && row.id && !map[row.id]) map[row.id] = row.id + suf; });
+    });
+    function rid(id) { return id && map[id] ? map[id] : id; }
+    (src.departments || []).forEach(function (d) { d.id = rid(d.id); });
+    (src.members || []).forEach(function (m) { m.id = rid(m.id); m.deptId = rid(m.deptId); });
+    (src.projects || []).forEach(function (p) { p.id = rid(p.id); });
+    (src.leads || []).forEach(function (l) { l.id = rid(l.id); });
+    (src.tasks || []).forEach(function (t) {
+      t.id = rid(t.id); t.deptId = rid(t.deptId); t.ownerId = rid(t.ownerId);
+      t.projectId = rid(t.projectId); t.nextOwnerId = rid(t.nextOwnerId);
+      (t.history || []).forEach(function (h) { h.nextOwnerId = rid(h.nextOwnerId); });
+    });
+    if (src.session) { src.session.memberId = rid(src.session.memberId); src.session.projectId = rid(src.session.projectId); }
+    return src;
   }
 
   function load() {
@@ -205,7 +233,13 @@
     }
     var parsed = null;
     if (raw) { try { parsed = JSON.parse(raw); } catch (e) { parsed = null; } }
-    state = migrate(parsed) || seed();
+    var built = parsed ? migrate(parsed) : null;
+    if (!built) {
+      built = seed();
+      var appOrg = /00000000-0000-0000-0000-000000000001$/.test(KV.scope || '');
+      if (KV.scope !== 'anon' && !appOrg) built = rekey(built);
+    }
+    state = built;
     KV.state = state;
     if (!parsed) save();
     return state;
@@ -416,6 +450,40 @@
     Object.keys(patch).forEach(function (k) { t[k] = patch[k]; });
     commit();
     return { ok: true, task: t };
+  };
+
+  /* the worker writes here: the deliverable, its sources, and the automatic checks.
+     the requested output (t.output) is never overwritten. */
+  Actions.setDeliverable = function (id, d) {
+    var t = task(id);
+    if (!t) return { ok: false, error: 'المهمة مش موجودة' };
+    t.deliverable = (d && d.deliverable) || '';
+    t.sources = (d && d.sources) || '';
+    t.checklist = (d && Array.isArray(d.checklist)) ? d.checklist : [];
+    t.deliveredAt = nowISO();
+    commit();
+    return { ok: true, task: t };
+  };
+
+  Actions.approve = function (id, opts) {
+    opts = opts || {};
+    var t = task(id);
+    if (!t) return { ok: false, error: 'المهمة مش موجودة' };
+    var what = (t.deliverable || t.output || '').trim();
+    if (!what) return { ok: false, error: 'مفيش تسليم تعتمده' };
+    t.reviewNote = '';
+    return Actions.moveTask(id, 'done', { delivered: what.slice(0, 600), by: opts.by || sessionLabel(), note: 'اعتماد' });
+  };
+
+  Actions.reject = function (id, opts) {
+    opts = opts || {};
+    var t = task(id);
+    if (!t) return { ok: false, error: 'المهمة مش موجودة' };
+    var reason = (opts.reason || '').trim();
+    if (!reason) return { ok: false, error: 'اكتب سبب الرفض عشان العامل يعيد الشغل' };
+    t.reviewNote = reason;
+    var r = Actions.moveTask(id, 'active', { delivered: (t.deliverable || '').slice(0, 400), by: opts.by || sessionLabel(), note: 'رفض: ' + reason });
+    return r;
   };
 
   Actions.moveTask = function (id, status, opts) {
