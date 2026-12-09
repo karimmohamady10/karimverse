@@ -117,14 +117,14 @@
           due: a.due,
           status: a.status || 'new'
         });
-        if (r && r.ok) { bubble('sys', 'اتعملت مهمة: ' + a.title); if (KV.App && KV.App.render) KV.App.render(); }
+        if (r && r.ok) { bubble('sys', 'اتعملت مهمة: ' + a.title); try { if (window.KVSync && window.KVSync.push) window.KVSync.push(); } catch (e) {} }
         else bubble('err', 'مقدرتش أعمل المهمة: ' + ((r && r.error) || 'سبب غير معروف'));
       } else if (a.type === 'set_status') {
         var r2 = KV.Actions.moveTask(a.taskId, a.status, {
           delivered: (a.delivered || '').trim() || 'تحديث من مساعد AI',
           by: 'مساعد AI'
         });
-        if (r2 && r2.ok) { bubble('sys', 'اتغيرت حالة «' + r2.task.title + '» لـ ' + a.status); if (KV.App && KV.App.render) KV.App.render(); }
+        if (r2 && r2.ok) { bubble('sys', 'اتغيرت حالة «' + r2.task.title + '» لـ ' + a.status); try { if (window.KVSync && window.KVSync.push) window.KVSync.push(); } catch (e) {} }
         else bubble('err', 'مقدرتش أغير الحالة: ' + ((r2 && r2.error) || 'سبب غير معروف'));
       } else {
         bubble('err', 'أمر غير معروف: ' + (a.type || 'بدون نوع'));
