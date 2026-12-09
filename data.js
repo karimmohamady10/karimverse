@@ -3,7 +3,9 @@
 (function () {
   var KV = (window.KV = window.KV || {});
 
-  KV.KEY = 'karimverse.state.v1';
+  KV.KEY = 'karimverse.state.v1';                 /* legacy single key: dropped on load */
+  KV.scope = 'anon';                               /* 'anon' or 'u:<user id>:o:<org id>' */
+  KV.storageKey = function (scope) { return KV.KEY + '::' + (scope || KV.scope || 'anon'); };
   KV.VERSION = 1;
 
   KV.STATUS = [
@@ -195,7 +197,12 @@
 
   function load() {
     var raw = null;
-    try { raw = window.localStorage.getItem(KV.KEY); } catch (e) { raw = null; }
+    try { raw = window.localStorage.getItem(KV.storageKey()); } catch (e) { raw = null; }
+    /* the old single key held whatever account was last signed in on this browser,
+       so it is dropped instead of being reused as the anonymous demo */
+    if (KV.scope === 'anon') {
+      try { window.localStorage.removeItem(KV.KEY); } catch (e) {}
+    }
     var parsed = null;
     if (raw) { try { parsed = JSON.parse(raw); } catch (e) { parsed = null; } }
     state = migrate(parsed) || seed();
@@ -206,7 +213,7 @@
 
   function save() {
     try {
-      window.localStorage.setItem(KV.KEY, JSON.stringify(state));
+      window.localStorage.setItem(KV.storageKey(), JSON.stringify(state));
       return true;
     } catch (e) {
       console.error('save failed', e);
@@ -550,6 +557,18 @@
   KV.store = {
     load: load, save: save, subscribe: subscribe, commit: commit,
     get state() { return state; },
+    scope: function () { return KV.scope; },
+    /* switching account (or to the anonymous demo) swaps the cache key and the
+       in-memory workspace together, so nothing from the previous account stays on screen */
+    setScope: function (scope) {
+      var next = scope || 'anon';
+      if (KV.scope === next) return false;
+      KV.scope = next;
+      state = null;
+      load();
+      emit();
+      return true;
+    },
     apply: function (next) {
       var fixed = migrate(next);
       state = fixed || next;
