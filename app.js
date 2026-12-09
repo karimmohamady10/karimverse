@@ -67,7 +67,8 @@
       case 'close-modal': UI.closeModal(); break;
       case 'close-drawer': UI.closeDrawer(); break;
       case 'toggle-view':
-        S.Actions.setUI({ mode: st.ui.mode === '3d' ? '2d' : '3d' });
+        if (st.ui.mode === '3d') S.Actions.setUI({ mode: '2d' });
+        else S.Actions.setUI({ mode: '3d', officeFail: '' });
         break;
       case 'toggle-quicknav':
         S.Actions.setUI({ quickNav: !st.ui.quickNav });
