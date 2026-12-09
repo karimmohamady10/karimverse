@@ -59,17 +59,60 @@
     });
   }
 
-  function workOne(task) {
+  /* فحص التسليم قبل ما يروح للمراجعة: لينكات، أرقام، أسماء، خلط حروف */
+  function checks(task, deliverable, sources, links) {
+    var out = [];
+    var ref = [task.title, task.output, task.deliverable, task.sources, brief()].join(' ');
+    var refLower = ref.toLowerCase();
+
+    out.push({ id: 'src', label: 'فيه مصادر مكتوبة', ok: !!(sources || '').trim() });
+
+    var list = links || [];
+    var good = list.filter(function (u) {
+      try { var x = new URL(u); return !!x.hostname && x.hostname.indexOf('.') > 0; } catch (e) { return false; }
+    });
+    out.push({
+      id: 'links',
+      label: list.length ? ('اللينكات صالحة: ' + good.length + '/' + list.length) : 'مفيش لينكات في التسليم',
+      ok: list.length ? good.length === list.length : true
+    });
+
+    var nums = String(deliverable || '').match(/[0-9]+/g) || [];
+    var foreign = [];
+    nums.forEach(function (n) { if (n.length > 1 && ref.indexOf(n) === -1 && foreign.indexOf(n) === -1) foreign.push(n); });
+    out.push({
+      id: 'nums',
+      label: foreign.length ? ('أرقام مش من المهمة: ' + foreign.slice(0, 4).join('، ')) : 'الأرقام كلها من المهمة',
+      ok: foreign.length === 0
+    });
+
+    var lat = String(deliverable || '').match(/[A-Za-z][A-Za-z0-9&.\-]{2,}/g) || [];
+    var unknown = [];
+    lat.forEach(function (w) { if (refLower.indexOf(w.toLowerCase()) === -1 && unknown.indexOf(w) === -1) unknown.push(w); });
+    out.push({
+      id: 'names',
+      label: unknown.length ? ('أسماء إنجليزية مش من المهمة: ' + unknown.slice(0, 4).join('، ')) : 'مفيش أسماء مخترعة',
+      ok: unknown.length === 0
+    });
+
+    var glued = /[\u0621-\u064A][A-Za-z]|[A-Za-z][\u0621-\u064A]/.test(String(deliverable || ''));
+    out.push({ id: 'mix', label: glued ? 'فيه حروف إنجليزي جوه كلمة عربية' : 'مفيش خلط حروف', ok: !glued });
+    return out;
+  }
+
+  function workOne(task, opts) {
+    opts = opts || {};
     if (!task) return Promise.resolve({ ok: false, error: 'المهمة مش موجودة' });
     if (running) { toast('فيه شغل شغال بالفعل', 'warn'); return Promise.resolve({ ok: false, error: 'busy' }); }
     running = true;
     var st = KV.store.state;
     var dept = st.departments.filter(function (d) { return d.id === task.deptId; })[0] || null;
     var owner = st.members.filter(function (m) { return m.id === task.ownerId; })[0] || null;
+    var revision = (opts.reason || '').trim();
     setError(null);
     setWorking(task.id, task.ownerId);
     if (task.status !== 'active') {
-      KV.Actions.moveTask(task.id, 'active', { by: 'مساعد AI', note: 'بدء التنفيذ' });
+      KV.Actions.moveTask(task.id, 'active', { by: 'مساعد AI', note: revision ? 'إعادة تنفيذ بعد الرفض' : 'بدء التنفيذ' });
     }
     var payload = {
       mode: 'work',
@@ -78,12 +121,15 @@
         title: task.title,
         status: task.status,
         due: task.due,
+        output: task.output || '',
         dept: dept ? dept.name : '',
         owner: owner ? owner.name : '',
         ownerRole: owner ? owner.role : '',
         project: KV.store.projectName(task.projectId)
       },
-      context: brief()
+      context: brief(),
+      revision: revision,
+      previous: revision ? (task.deliverable || '') : ''
     };
     function post(attempt) {
       return token().then(function (tk) {
@@ -112,13 +158,21 @@
       });
     }
     return post(1).then(function (d) {
-      KV.Actions.updateTask(task.id, { output: d.deliverable });
-      KV.Actions.moveTask(task.id, 'review', { delivered: d.deliverable.slice(0, 600), by: 'مساعد AI', note: 'تسليم آلي' });
+      var deliverable = String(d.deliverable || '').trim();
+      if (!deliverable) throw new Error('الرد جه من غير تسليم');
+      var sources = String(d.sources || '').trim();
+      var list = checks(task, deliverable, sources, d.links || []);
+      var passed = list.filter(function (c) { return c.ok; }).length;
+      KV.Actions.setDeliverable(task.id, { deliverable: deliverable, sources: sources, checklist: list });
+      KV.Actions.moveTask(task.id, 'review', {
+        delivered: deliverable.slice(0, 600), by: 'مساعد AI',
+        note: (revision ? 'تسليم بعد إعادة (' : 'تسليم آلي (') + passed + '/' + list.length + ')'
+      });
       setWorking(null);
       running = false;
       try { if (window.KVSync && window.KVSync.push) window.KVSync.push(); } catch (e) {}
-      toast('خلصت «' + task.title + '» وراحت للمراجعة', 'ok');
-      return { ok: true, taskId: task.id };
+      toast('خلصت «' + task.title + '» — تحقق ' + passed + '/' + list.length + ' وراحت للمراجعة', passed === list.length ? 'ok' : 'warn');
+      return { ok: true, taskId: task.id, passed: passed, total: list.length };
     })['catch'](function (e) {
       var msg = (e && e.message) ? e.message : 'خطأ غير معروف';
       setWorking(null);
@@ -143,5 +197,18 @@
     next();
   }
 
-  window.KVWorker = { runBoard: runBoard, workOne: workOne, isRunning: function () { return running; }, openTasks: openTasks };
+  /* رفض التسليم: يرجع المهمة للتنفيذ ويكتب السبب، والعامل يعيد الشغل بالسبب ده */
+  function redo(taskId, reason) {
+    var t = KV.store.task(taskId);
+    if (!t) return Promise.resolve({ ok: false, error: 'المهمة مش موجودة' });
+    var why = (reason || '').trim();
+    if (!why) return Promise.resolve({ ok: false, error: 'اكتب سبب الرفض الأول' });
+    var r = KV.Actions.reject(taskId, { reason: why, by: 'كريم' });
+    if (!r || r.ok === false) return Promise.resolve({ ok: false, error: (r && r.error) || 'مش قادر أرفض' });
+    try { if (window.KVSync && window.KVSync.push) window.KVSync.push(); } catch (e) {}
+    toast('رجعت للتنفيذ بملاحظتك، بيعيد الشغل دلوقتي', 'info');
+    return workOne(KV.store.task(taskId), { reason: why });
+  }
+
+  window.KVWorker = { runBoard: runBoard, workOne: workOne, redo: redo, checks: checks, isRunning: function () { return running; }, openTasks: openTasks };
 })();
