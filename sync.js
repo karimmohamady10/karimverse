@@ -24,7 +24,7 @@
     // fingerprint of every row as the database last showed it (or as we last wrote it):
     // a row is pushed only when it differs from this, so one device never overwrites
     // another device's edit with a stale copy
-    known: { departments: {}, members: {}, projects: {}, tasks: {}, leads: {}, history: {} },
+    known: { departments: {}, members: {}, projects: {}, tasks: {}, leads: {}, task_history: {} },
     knownReady: false
   };
 
@@ -327,7 +327,7 @@
     send('projects', projects);
     send('tasks', tasks);
     send('leads', leads);
-    send('history', hist);
+    send('task_history', hist);
     step(function () {
       return S.client.from('app_settings').upsert([settingsRow], { onConflict: 'org_id' }).then(function (r) {
         if (r.error) fails.push({ table: 'app_settings', id: 'settings', message: r.error.message || 'خطأ' });
