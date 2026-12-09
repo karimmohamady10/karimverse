@@ -12,7 +12,67 @@
   var state = null;
   var selected = null, hovered = null;
   var hits = [];
-  var dirty = true, raf = null;
+  var dirty = true, raf = null, needFit = true;
+  /* ---------- motion (idle bob, walking, meeting) ---------- */
+  var motion = { t: 0, last: 0, frame: 1000 / 30, reduced: false, agents: {} };
+  try { motion.reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+  function clampIn(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function meetingActive() {
+    if (!state || !state.tasks) return false;
+    return state.tasks.some(function (t) {
+      if (t.status === 'done') return false;
+      return /اجتماع|meeting/i.test((t.title || '') + ' ' + (t.output || '') + ' ' + (t.type || ''));
+    });
+  }
+  function meetingSeat(m) {
+    var idx = state.members.indexOf(m);
+    if (idx < 0) idx = 0;
+    var seats = [[4.75 - 0.75, 3.55 + 1.15], [4.75 + 0.75, 3.55 + 1.15], [4.75 - 1.35, 3.55], [4.75 + 1.35, 3.55], [4.75 - 0.75, 3.55 - 1.1], [4.75 + 0.75, 3.55 - 1.1]];
+    return seats[idx % seats.length];
+  }
+  function wanderTarget(m, hx, hy) {
+    var r = Math.random();
+    var t;
+    if (r < 0.5) t = [hx + (Math.random() - 0.5) * 1.5, hy + (Math.random() - 0.5) * 1.1];
+    else if (r < 0.84 && state.departments.length > 1) {
+      var others = state.departments.filter(function (d) { return d.id !== m.deptId; });
+      var d = others[Math.floor(Math.random() * others.length)] || state.departments[0];
+      t = [d.x + (Math.random() - 0.5) * 1.2, d.y + 0.95 + Math.random() * 0.5];
+    } else t = [4.75 + (Math.random() - 0.5) * 1.3, 3.55 + 0.95 + Math.random() * 0.5];
+    return [clampIn(t[0], 0.7, 8.8), clampIn(t[1], 0.7, 7.3)];
+  }
+  function agentPos(m, hx, hy) {
+    var now = motion.t;
+    var a = motion.agents[m.id];
+    if (!a) {
+      a = motion.agents[m.id] = {
+        x: hx, y: hy, hx: hx, hy: hy, fx: hx, fy: hy, tx: hx, ty: hy,
+        t0: 0, dur: 0, walking: false, phase: Math.random() * 6.283,
+        speed: 0.7 + Math.random() * 0.7, next: now + 1500 + Math.random() * 6000, bob: 0
+      };
+    }
+    a.hx = hx; a.hy = hy;
+    var seat = meetingActive() ? meetingSeat(m) : null;
+    if (motion.reduced) { a.x = seat ? seat[0] : hx; a.y = seat ? seat[1] : hy; return { x: a.x, y: a.y, bob: 0 }; }
+    if (a.walking) {
+      var k = a.dur > 0 ? (now - a.t0) / a.dur : 1;
+      if (k >= 1) { k = 1; a.walking = false; a.next = now + 5000 + Math.random() * 8000; }
+      var e = k < 0.5 ? 2 * k * k : -1 + (4 - 2 * k) * k;
+      a.x = a.fx + (a.tx - a.fx) * e;
+      a.y = a.fy + (a.ty - a.fy) * e;
+      a.bob = Math.abs(Math.sin(now / 110)) * 0.022;
+    } else {
+      a.bob = Math.sin(now / (760 / a.speed) + a.phase) * 0.018;
+      if (seat) { a.x += (seat[0] - a.x) * 0.06; a.y += (seat[1] - a.y) * 0.06; }
+      else if (!a.walking && now >= a.next) {
+        var dest = wanderTarget(m, hx, hy);
+        var dist = Math.sqrt(Math.pow(dest[0] - a.x, 2) + Math.pow(dest[1] - a.y, 2));
+        if (dist > 0.3) { a.fx = a.x; a.fy = a.y; a.tx = dest[0]; a.ty = dest[1]; a.t0 = now; a.dur = Math.max(700, dist * 780); a.walking = true; }
+        a.next = now + 4000 + Math.random() * 7000;
+      }
+    }
+    return { x: a.x, y: a.y, bob: a.bob };
+  }
   var pointers = new Map();
   var drag = null, pinch = null, ro = null, winBound = false;
 
@@ -131,9 +191,10 @@
   }
 
   /* ---------- figures ---------- */
-  function drawFigure(m, x, y) {
-    var p0 = project(x, y, 0);
-    var top = project(x, y, 1.62);
+  function drawFigure(m, x, y, bob) {
+    var bz = bob || 0;
+    var p0 = project(x, y, bz);
+    var top = project(x, y, 1.62 + bz);
     var hpx = Math.max(28, p0.y - top.y);
     var unit = hpx / 1.62;              // px per world unit (vertical)
     var bodyW = unit * 0.5;
@@ -380,7 +441,8 @@
         var my = dep.y + s[1] + 0.52;
         m._ci = state.members.indexOf(m);
         var pD = project(mx, my, 0);
-        pushObject(pD.d + 0.002, function () { drawFigure(m, mx, my); });
+        var mv = agentPos(m, mx, my);
+        pushObject(pD.d + 0.002, function () { drawFigure(m, mv.x, mv.y, mv.bob); });
       });
     });
 
@@ -469,12 +531,13 @@
     canvas.style.height = H + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     fit();
+    needFit = false;
     dirty = true;
   }
 
   function draw() {
     if (!ctx) return;
-    fit();
+    if (needFit) { fit(); needFit = false; }
     ctx.clearRect(0, 0, W, H);
     drew = true;
     if (!state) { dirty = false; return; }
@@ -483,10 +546,17 @@
     dirty = false;
   }
 
-  function loop() {
+  function loop(ts) {
     if (canvas && !document.body.contains(canvas)) { raf = null; return; }
     raf = requestAnimationFrame(loop);
-    if (!dirty) return;
+    if (document.hidden) return;                       /* no work while the tab is in the background */
+    var now = ts || (window.performance && performance.now ? performance.now() : Date.now());
+    if (!motion.last) motion.last = now;
+    var dt = now - motion.last;
+    if (dt < motion.frame) return;                     /* capped at ~30fps so his phone keeps up */
+    motion.last = now - (dt % motion.frame);
+    motion.t = now;
+    if (!dirty && motion.reduced) return;              /* reduced motion: only redraw when something changed */
     try {
       draw();
     } catch (e) {
@@ -495,7 +565,7 @@
       if (drawErrors >= 3) fail('draw-error');
     }
   }
-  function invalidate() { dirty = true; }
+  function invalidate() { dirty = true; needFit = true; }
 
   /* ---------- minimap ---------- */
   var mini = null;
