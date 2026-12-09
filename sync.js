@@ -111,11 +111,15 @@
   function rowTask(t, org) {
     return { id: t.id, org_id: org, title: t.title, project_id: t.projectId || null, dept_id: t.deptId || null,
       owner_id: t.ownerId || null, due: t.due || null, status: t.status || 'new', output: t.output || '',
+      deliverable: t.deliverable || '', sources: t.sources || '', review_note: t.reviewNote || '',
+      checklist: Array.isArray(t.checklist) ? t.checklist : [],
       next_owner_id: t.nextOwnerId || null, created_at: t.createdAt || nowIso(), updated_at: nowIso() };
   }
   function appTask(r) {
     return { id: r.id, title: r.title, projectId: r.project_id || null, deptId: r.dept_id || null,
       ownerId: r.owner_id || null, due: r.due || null, status: r.status || 'new', output: r.output || '',
+      deliverable: r.deliverable || '', sources: r.sources || '', reviewNote: r.review_note || '',
+      checklist: Array.isArray(r.checklist) ? r.checklist : [],
       nextOwnerId: r.next_owner_id || null, createdAt: r.created_at, history: [] };
   }
   function rowHist(taskId, h, i, org) {
