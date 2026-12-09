@@ -282,6 +282,7 @@
         '<div class="head-actions">' +
           '<select class="inp sm" data-act="filter-dept">' + deptOpts.map(function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === deptF ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select>' +
           '<select class="inp sm" data-act="filter-owner">' + ownerOpts.map(function (o) { return '<option value="' + esc(o.value) + '"' + (o.value === ownerF ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select>' +
+          '<button class="btn" data-act="work-all">ابدأ الشغل</button>' +
           '<button class="btn primary" data-act="add-task">+ مهمة جديدة</button>' +
         '</div>' +
       '</div>' +
@@ -292,15 +293,22 @@
   function taskCard(t) {
     var d = dueMeta(t);
     var m = S.member(t.ownerId);
-    return '<article class="kcard" draggable="true" data-task="' + t.id + '" data-act="open-task:' + t.id + '">' +
+    var ui = S.state.ui || {};
+    var working = ui.working && ui.working.taskId === t.id;
+    var err = ui.workError && ui.workError.taskId === t.id ? ui.workError.message : '';
+    var canRun = t.status === 'new' || t.status === 'active';
+    return '<article class="kcard' + (working ? ' working' : '') + '" draggable="true" data-task="' + t.id + '" data-act="open-task:' + t.id + '">' +
       '<div class="kc-top">' + statusPill(t.status) + '<span class="kc-due ' + d.cls + '">' + esc(d.text) + '</span></div>' +
       '<h4>' + esc(t.title) + '</h4>' +
       '<p class="kc-proj">' + esc(S.projectName(t.projectId)) + '</p>' +
       (t.output ? '<p class="kc-out">المخرج: ' + esc(t.output) + '</p>' : '') +
+      (working ? '<p class="kc-work"><span class="kc-spin"></span> شغال دلوقتي…</p>' : '') +
+      (err ? '<p class="kc-err">الموديل رجّع خطأ: ' + esc(err) + '</p>' : '') +
       '<footer class="kc-foot">' +
         '<span class="kc-owner">' + (m ? avatar(m, 22) + esc(m.name) : 'بدون مسؤول') + '</span>' +
         '<span class="kc-dept" style="--dc:' + (deptColor(t.deptId) || '#666') + '">' + esc(S.deptName(t.deptId)) + '</span>' +
       '</footer>' +
+      (canRun ? '<button class="btn sm kc-run" data-act="work-task:' + t.id + '">' + (working ? 'شغال…' : 'ابدأ الشغل') + '</button>' : '') +
       '</article>';
   }
 
