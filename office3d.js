@@ -41,7 +41,7 @@
     } else t = [4.75 + (Math.random() - 0.5) * 1.3, 3.55 + 0.95 + Math.random() * 0.5];
     return [clampIn(t[0], 0.7, 8.8), clampIn(t[1], 0.7, 7.3)];
   }
-  function agentPos(m, hx, hy) {
+  function agentPos(m, hx, hy, working) {
     var now = motion.t;
     var a = motion.agents[m.id];
     if (!a) {
@@ -52,6 +52,12 @@
       };
     }
     a.hx = hx; a.hy = hy;
+    if (working) { /* بيشتغل: قاعد على مكتبه وبيلف حواليه علامة شغل */
+      a.walking = false;
+      a.x += (hx - a.x) * 0.12; a.y += (hy - a.y) * 0.12;
+      a.bob = Math.sin(now / 520 + a.phase) * 0.012;
+      return { x: a.x, y: a.y, bob: a.bob };
+    }
     var seat = meetingActive() ? meetingSeat(m) : null;
     if (motion.reduced) { a.x = seat ? seat[0] : hx; a.y = seat ? seat[1] : hy; return { x: a.x, y: a.y, bob: 0 }; }
     if (a.walking) {
@@ -191,7 +197,7 @@
   }
 
   /* ---------- figures ---------- */
-  function drawFigure(m, x, y, bob) {
+  function drawFigure(m, x, y, bob, working) {
     var bz = bob || 0;
     var p0 = project(x, y, bz);
     var top = project(x, y, 1.62 + bz);
@@ -257,6 +263,18 @@
     ctx.strokeStyle = '#0A0A0A';
     ctx.lineWidth = 1.2;
     ctx.stroke();
+    // working spinner above the head
+    if (working) {
+      var sp = (motion.t || 0) / 260;
+      ctx.save();
+      ctx.strokeStyle = '#FFD400';
+      ctx.lineWidth = Math.max(2, unit * 0.06);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(p0.x, headY - headR - 10, Math.max(5, unit * 0.16), sp, sp + 2.1);
+      ctx.stroke();
+      ctx.restore();
+    }
     // name label
     var labelY = headY - headR - 9;
     if (unit > 22 || hov || sel) {
@@ -441,8 +459,9 @@
         var my = dep.y + s[1] + 0.52;
         m._ci = state.members.indexOf(m);
         var pD = project(mx, my, 0);
-        var mv = agentPos(m, mx, my);
-        pushObject(pD.d + 0.002, function () { drawFigure(m, mv.x, mv.y, mv.bob); });
+        var isWorking = !!(state.ui && state.ui.working && state.ui.working.ownerId === m.id);
+        var mv = agentPos(m, mx, my, isWorking);
+        pushObject(pD.d + 0.002, function () { drawFigure(m, mv.x, mv.y, mv.bob, isWorking); });
       });
     });
 
