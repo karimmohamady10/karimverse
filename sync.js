@@ -284,6 +284,12 @@
     return 'فشل حفظ ' + fails.length + ' تغيير — ' + where + ': ' + first.message;
   }
 
+  /* row fingerprints belong to one account: clear them when the account changes */
+  function resetKnown() {
+    S.known = { departments: {}, members: {}, projects: {}, tasks: {}, leads: {}, task_history: {} };
+    S.knownReady = false;
+  }
+
   function drainQueuedPush() {
     if (!S.pushQueued) return;
     S.pushQueued = false;
@@ -466,6 +472,8 @@
     }).then(function () {
       S.role = (S.profile && S.profile.role) || 'member';
       S.isAdmin = S.role === 'owner' || S.role === 'manager';
+      /* each account + org gets its own cache key, so a shared browser never reuses another account's copy */
+      if (KV.store && KV.store.setScope && KV.store.setScope('u:' + S.session.user.id + ':o:' + S.orgId)) resetKnown();
       applySessionRole();
       return pull().then(function (ok) {
         var c = S.lastCounts || {};
@@ -507,6 +515,8 @@
     return S.client.auth.signOut().then(function () {
       S.session = null; S.profile = null; S.orgId = null;
       if (S.channel) { try { S.client.removeChannel(S.channel); } catch (e) {} S.channel = null; }
+      resetKnown();
+      if (KV.store && KV.store.setScope) KV.store.setScope('anon');
       setStatus('off');
       showGate();
     });
@@ -638,6 +648,7 @@
         magicLink(e2.trim());
       }
       if (id === 'gate-local') {
+        if (KV.store && KV.store.setScope) KV.store.setScope('anon');
         S.gateDismissed = true;
         hideGate();
         setStatus('local');
@@ -685,7 +696,12 @@
     })['catch'](function () { showGate(); setStatus('off'); });
 
     S.client.auth.onAuthStateChange(function (ev, sess) {
-      if (ev === 'SIGNED_OUT') { S.session = null; showGate(); setStatus('off'); return; }
+      if (ev === 'SIGNED_OUT') {
+        S.session = null; S.profile = null; S.orgId = null;
+        resetKnown();
+        if (KV.store && KV.store.setScope) KV.store.setScope('anon');
+        showGate(); setStatus('off'); return;
+      }
       if (sess && (!S.session || S.session.user.id !== sess.user.id)) onSession(sess);
     });
 
