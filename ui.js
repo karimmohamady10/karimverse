@@ -301,7 +301,9 @@
       '<div class="kc-top">' + statusPill(t.status) + '<span class="kc-due ' + d.cls + '">' + esc(d.text) + '</span></div>' +
       '<h4>' + esc(t.title) + '</h4>' +
       '<p class="kc-proj">' + esc(S.projectName(t.projectId)) + '</p>' +
-      (t.output ? '<p class="kc-out">المخرج: ' + esc(t.output) + '</p>' : '') +
+      (t.output ? '<p class="kc-out">المطلوب: ' + esc(t.output) + '</p>' : '') +
+      (t.deliverable ? '<p class="kc-del">التسليم: ' + esc(t.deliverable.slice(0, 150)) + (t.deliverable.length > 150 ? '…' : '') + '</p>' : '') +
+      (t.checklist && t.checklist.length ? '<p class="kc-chk ' + (t.checklist.filter(function (c) { return c.ok; }).length === t.checklist.length ? 'ok' : 'no') + '">تحقق: ' + t.checklist.filter(function (c) { return c.ok; }).length + '/' + t.checklist.length + '</p>' : '') +
       (working ? '<p class="kc-work"><span class="kc-spin"></span> شغال دلوقتي…</p>' : '') +
       (err ? '<p class="kc-err">الموديل رجّع خطأ: ' + esc(err) + '</p>' : '') +
       '<footer class="kc-foot">' +
@@ -376,8 +378,23 @@
       '<p>' + esc(S.projectName(t.projectId)) + ' · ' + esc(S.deptName(t.deptId)) + '</p></div></div>' +
       '<button class="icon-btn" data-act="close-drawer">✕</button></div>' +
       '<div class="drawer-badges">' + statusPill(t.status) + '<span class="badge b-due ' + d.cls + '">' + esc(d.text) + '</span>' +
-      (t.output ? '<span class="badge b-out">مخرج مطلوب</span>' : '') + '</div>' +
-      '<section class="dsec"><h3>المخرج المطلوب</h3><p>' + (t.output ? esc(t.output) : '<span class="muted">مش محدد</span>') + '</p></section>' +
+      (t.output ? '<span class="badge b-out">مطلوب</span>' : '') +
+      (t.deliverable ? '<span class="badge b-deliv">تسليم</span>' : '') + '</div>' +
+      '<section class="dsec"><h3>المطلوب من المهمة</h3><p>' + (t.output ? esc(t.output) : '<span class="muted">مش محدد</span>') + '</p></section>' +
+      '<section class="dsec"><h3>التسليم</h3>' +
+        (t.deliverable ? '<div class="deliv">' + esc(t.deliverable).replace(/\n/g, '<br>') + '</div>' : '<p class="muted">لسه مفيش تسليم</p>') +
+        (t.sources ? '<div class="srcs"><b>المصادر:</b> ' + esc(t.sources).replace(/\n/g, '<br>') + '</div>' : '') +
+        (t.checklist && t.checklist.length ? '<ul class="chk">' + t.checklist.map(function (c) {
+          return '<li class="' + (c.ok ? 'ok' : 'no') + '">' + (c.ok ? '✓' : '✕') + ' ' + esc(c.label) + '</li>';
+        }).join('') + '</ul>' : '') +
+        (t.reviewNote ? '<p class="rej-note"><b>سبب الرفض الأخير:</b> ' + esc(t.reviewNote) + '</p>' : '') +
+      '</section>' +
+      (t.status === 'review' && S.can('tasks') ?
+        '<section class="dsec review-sec"><h3>المراجعة</h3>' +
+          '<button class="btn primary wide" data-act="approve:' + t.id + '">اعتماد التسليم ✓</button>' +
+          '<textarea id="reject-reason" class="rej-input" rows="3" placeholder="سبب الرفض — العامل هيعيد الشغل بناءً عليه"></textarea>' +
+          '<button class="btn danger-ghost wide" data-act="reject:' + t.id + '">رفض وإعادة التنفيذ ↺</button>' +
+        '</section>' : '') +
       '<section class="dsec"><h3>المسؤول عن التسليم</h3>' +
         '<button class="drow" data-act="open-member:' + t.ownerId + '">' + (owner ? avatar(owner, 28) + esc(owner.name) + typeBadge(owner) : 'بدون مسؤول') + '</button>' +
         (nextOwner ? '<p class="tl-next"><b>الخطوة الجاية على:</b> ' + esc(nextOwner.name) + '</p>' : '') +
