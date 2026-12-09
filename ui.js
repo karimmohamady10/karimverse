@@ -290,6 +290,12 @@
       '</section>';
   };
 
+  function linkify(text) {
+    return esc(text).replace(/(https?:\/\/[^\s<]+)/g, function (u) {
+      return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>';
+    }).replace(/\n/g, '<br>');
+  }
+
   function taskCard(t) {
     var d = dueMeta(t);
     var m = S.member(t.ownerId);
@@ -383,7 +389,7 @@
       '<section class="dsec"><h3>المطلوب من المهمة</h3><p>' + (t.output ? esc(t.output) : '<span class="muted">مش محدد</span>') + '</p></section>' +
       '<section class="dsec"><h3>التسليم</h3>' +
         (t.deliverable ? '<div class="deliv">' + esc(t.deliverable).replace(/\n/g, '<br>') + '</div>' : '<p class="muted">لسه مفيش تسليم</p>') +
-        (t.sources ? '<div class="srcs"><b>المصادر:</b> ' + esc(t.sources).replace(/\n/g, '<br>') + '</div>' : '') +
+        (t.sources ? '<div class="srcs"><b>المصادر:</b> ' + linkify(t.sources) + '</div>' : '') +
         (t.checklist && t.checklist.length ? '<ul class="chk">' + t.checklist.map(function (c) {
           return '<li class="' + (c.ok ? 'ok' : 'no') + '">' + (c.ok ? '✓' : '✕') + ' ' + esc(c.label) + '</li>';
         }).join('') + '</ul>' : '') +
