@@ -203,11 +203,14 @@
 
   /* the demo seed uses fixed ids, which already exist in the app's own org.
      a different org gets its own ids so its first save cannot collide with them. */
-  function rekey(src) {
-    var suf = '-' + Math.random().toString(36).slice(2, 6);
+  var SEED_ID = /^(d|m|t|p|l)-/;
+  function rekey(src, suf) {
+    suf = suf || ('-' + Math.random().toString(36).slice(2, 6));
     var map = {};
     ['departments', 'members', 'projects', 'tasks', 'leads'].forEach(function (k) {
-      (src[k] || []).forEach(function (row) { if (row && row.id && !map[row.id]) map[row.id] = row.id + suf; });
+      (src[k] || []).forEach(function (row) {
+        if (row && row.id && SEED_ID.test(row.id) && !map[row.id]) map[row.id] = row.id + suf;
+      });
     });
     function rid(id) { return id && map[id] ? map[id] : id; }
     (src.departments || []).forEach(function (d) { d.id = rid(d.id); });
@@ -220,8 +223,24 @@
       (t.history || []).forEach(function (h) { h.nextOwnerId = rid(h.nextOwnerId); });
     });
     if (src.session) { src.session.memberId = rid(src.session.memberId); src.session.projectId = rid(src.session.projectId); }
+    src.rekeyedFor = 'suf:' + suf;
     return src;
   }
+
+  /* a guest or demo board carries the fixed demo ids. pushing those into another
+     org violates RLS, so give them this org's own ids before the first push. */
+  function rekeyCurrent() {
+    var org = String(KV.scope || '').split(':o:')[1] || '';
+    if (!org || org === 'anon' || org === '00000000-0000-0000-0000-000000000001') return false;
+    var tag = 'suf:-' + org.slice(0, 8);
+    if (state.rekeyedFor === tag) return false;
+    var copy = JSON.parse(JSON.stringify(state));
+    var next = rekey(copy, '-' + org.slice(0, 8));
+    next.rekeyedFor = tag;
+    state = next;
+    commit();
+    return true;
+  };
 
   function load() {
     var raw = null;
@@ -308,6 +327,7 @@
 
   /* ---------- actions ---------- */
   var Actions = {};
+  Actions.rekeyCurrent = rekeyCurrent;
 
   Actions.setSettings = function (patch) {
     if (!can('settings')) return { ok: false, error: 'الإعدادات للمالك بس' };
