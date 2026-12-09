@@ -85,22 +85,33 @@
       },
       context: brief()
     };
-    return token().then(function (tk) {
-      if (!tk) throw new Error('محتاج تكون داخل بحسابك');
-      return fetch(FN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': ANON, 'Authorization': 'Bearer ' + tk },
-        body: JSON.stringify(payload)
+    function post(attempt) {
+      return token().then(function (tk) {
+        if (!tk) throw new Error('محتاج تكون داخل بحسابك');
+        return fetch(FN_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': ANON, 'Authorization': 'Bearer ' + tk },
+          body: JSON.stringify(payload)
+        });
+      }).then(function (res) {
+        /* 429 = rate limit on the free tier, 502/503 = model busy: wait and try again
+           instead of killing the queue */
+        var retryable = res.status === 429 || res.status === 502 || res.status === 503;
+        if (retryable && attempt < 5) {
+          var wait = [1500, 4000, 9000, 15000][attempt - 1] || 15000;
+          toast('الموديل مشغول — هستنى ' + Math.round(wait / 1000) + ' ثانية وأجرب تاني', 'warn');
+          return new Promise(function (done) { setTimeout(done, wait); }).then(function () { return post(attempt + 1); });
+        }
+        return res.text().then(function (t) {
+          var d = null;
+          try { d = JSON.parse(t); } catch (e) {}
+          if (!res.ok) throw new Error((d && (d.error || d.message)) || ('فشل الاتصال (' + res.status + ')'));
+          if (!d || !d.deliverable) throw new Error('الرد جه من غير تسليم');
+          return d;
+        });
       });
-    }).then(function (res) {
-      return res.text().then(function (t) {
-        var d = null;
-        try { d = JSON.parse(t); } catch (e) {}
-        if (!res.ok) throw new Error((d && (d.error || d.message)) || ('فشل الاتصال (' + res.status + ')'));
-        if (!d || !d.deliverable) throw new Error('الرد جه من غير تسليم');
-        return d;
-      });
-    }).then(function (d) {
+    }
+    return post(1).then(function (d) {
       KV.Actions.updateTask(task.id, { output: d.deliverable });
       KV.Actions.moveTask(task.id, 'review', { delivered: d.deliverable.slice(0, 600), by: 'مساعد AI', note: 'تسليم آلي' });
       setWorking(null);
