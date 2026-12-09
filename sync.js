@@ -308,6 +308,7 @@
     if (!S.isAdmin) return pushMemberStatus();
     var st = KV.state;
     if (!st) return Promise.resolve(false);
+    if (KV.Actions && KV.Actions.rekeyCurrent && KV.Actions.rekeyCurrent()) st = KV.state;
     S.pushInFlight = true;
     setStatus('syncing');
 
